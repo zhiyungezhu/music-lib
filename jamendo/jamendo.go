@@ -327,6 +327,13 @@ func (j *Jamendo) fetchAlbumTracks(albumItem *jamendoAlbumItem, creator string) 
 }
 
 func (j *Jamendo) getTrackByID(id string, meta jamendoTrackMeta) (*model.Song, error) {
+	return j.getTrackByIDWithLevel(id, meta, "")
+}
+
+// getTrackByIDWithLevel 与 getTrackByID 相同，但支持指定音质档位 level
+// （standard/exhigh/lossless/hires，见 jamendoLevelFormatOrder）；
+// level 为空或非法时行为与改造前完全一致。
+func (j *Jamendo) getTrackByIDWithLevel(id string, meta jamendoTrackMeta, level string) (*model.Song, error) {
 	params := url.Values{}
 	params.Set("id", id)
 
@@ -349,7 +356,7 @@ func (j *Jamendo) getTrackByID(id string, meta jamendoTrackMeta) (*model.Song, e
 		return nil, err
 	}
 
-	song := buildSong(item, resolvedMeta)
+	song := buildSong(item, resolvedMeta, level)
 	if song == nil {
 		return nil, errors.New("no valid stream found")
 	}
@@ -474,13 +481,17 @@ func (j *Jamendo) apiGet(apiURL, path string) ([]byte, error) {
 	)
 }
 
-func buildSong(item jamendoTrackItem, meta jamendoTrackMeta) *model.Song {
+func buildSong(item jamendoTrackItem, meta jamendoTrackMeta, level string) *model.Song {
 	streams := item.Download
 	if len(streams) == 0 {
 		streams = item.Stream
 	}
 
-	downloadURL, ext := pickBestQuality(streams)
+	order := jamendoLevelFormatOrder(level)
+	if order == nil {
+		order = defaultJamendoFormats
+	}
+	downloadURL, ext := pickBestQualityInOrder(streams, order)
 	if downloadURL == "" {
 		return nil
 	}
@@ -515,8 +526,18 @@ func buildSong(item jamendoTrackItem, meta jamendoTrackMeta) *model.Song {
 	return song
 }
 
+// defaultJamendoFormats jamendo audiodownload 默认格式优先顺序（从高到低）。
+var defaultJamendoFormats = []string{"flac", "mp33", "mp32", "mp3", "ogg"}
+
+// pickBestQuality 按默认顺序选取 audiodownload 链接（未指定档位）。
 func pickBestQuality(streams map[string]string) (string, string) {
-	for _, key := range []string{"flac", "mp33", "mp32", "mp3", "ogg"} {
+	return pickBestQualityInOrder(streams, defaultJamendoFormats)
+}
+
+// pickBestQualityInOrder 按给定格式顺序选取 audiodownload 链接（纯函数）。
+// mp33/mp32 统一报告为 mp3 扩展名，其余直接使用格式键名。
+func pickBestQualityInOrder(streams map[string]string, order []string) (string, string) {
+	for _, key := range order {
 		if url := streams[key]; url != "" {
 			switch key {
 			case "mp33", "mp32":
@@ -527,6 +548,35 @@ func pickBestQuality(streams map[string]string) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
+	}
+	return ""
+}
+
+// jamendoLevelFormatOrder 返回 level 对应的 audiodownload 格式优先顺序（纯函数）：
+//   - standard: mp3/mp32 → mp33 → flac → ogg
+//   - exhigh:   mp33 → flac → 其余
+//   - lossless/hires: flac → mp33 → 其余
+//
+// level 为空或非法时返回 nil，调用方沿用默认顺序。
+func jamendoLevelFormatOrder(level string) []string {
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		return []string{"mp3", "mp32", "mp33", "flac", "ogg"}
+	case "exhigh":
+		return []string{"mp33", "flac", "mp32", "mp3", "ogg"}
+	case "lossless", "hires":
+		return []string{"flac", "mp33", "mp32", "mp3", "ogg"}
+	}
+	return nil
 }
 
 func pickJamendoDescription(desc map[string]string) string {

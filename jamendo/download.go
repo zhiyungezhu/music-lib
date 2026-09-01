@@ -23,11 +23,17 @@ func (j *Jamendo) GetDownloadURL(s *model.Song) (string, error) {
 		return "", errors.New("id missing")
 	}
 
-	info, err := j.getTrackByID(trackID, jamendoTrackMeta{
+	// 音质档位：standard/exhigh/lossless/hires，空或非法值走默认逻辑
+	level := ""
+	if s.Extra != nil {
+		level = s.Extra["level"]
+	}
+
+	info, err := j.getTrackByIDWithLevel(trackID, jamendoTrackMeta{
 		ArtistName: s.Artist,
 		AlbumName:  s.Album,
 		AlbumID:    s.AlbumID,
-	})
+	}, level)
 	if err != nil {
 		return "", err
 	}

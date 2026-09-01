@@ -120,5 +120,5 @@ func (j *Joox) Parse(link string) (*model.Song, error) {
 	}
 
 	// 2. 调用核心逻辑获取详情
-	return j.fetchSongInfo(songID)
+	return j.fetchSongInfo(songID, "")
 }

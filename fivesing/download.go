@@ -33,5 +33,12 @@ func (f *Fivesing) GetDownloadURL(s *model.Song) (string, error) {
 		}
 	}
 
-	return f.fetchAudioLink(songID, songType)
+	// 音质档位：standard/exhigh/lossless/hires。
+	// 5sing 为单档平台，所有档位退化映射到同一条取流路径（见 fetchAudioLink），仅为契约统一。
+	level := ""
+	if s.Extra != nil {
+		level = s.Extra["level"]
+	}
+
+	return f.fetchAudioLink(songID, songType, level)
 }

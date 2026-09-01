@@ -25,7 +25,7 @@ func (j *Jamendo) Search(keyword string) ([]model.Song, error) {
 
 	songs := make([]model.Song, 0, len(results))
 	for _, item := range results {
-		song := buildSong(item, jamendoTrackMeta{})
+		song := buildSong(item, jamendoTrackMeta{}, "")
 		if song == nil {
 			continue
 		}

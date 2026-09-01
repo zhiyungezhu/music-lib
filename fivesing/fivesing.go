@@ -211,7 +211,7 @@ func (f *Fivesing) parseSongsFromHTML(htmlContent string) ([]model.Song, error) 
 
 // fetchSongInfo 获取完整的歌曲信息（Metadata + URL）
 func (f *Fivesing) fetchSongInfo(songID, songType string) (*model.Song, error) {
-	audioURL, err := f.fetchAudioLink(songID, songType)
+	audioURL, err := f.fetchAudioLink(songID, songType, "")
 	if err != nil {
 		return nil, err
 	}
@@ -261,8 +261,13 @@ func (f *Fivesing) fetchSongInfo(songID, songType string) (*model.Song, error) {
 	}, nil
 }
 
-// fetchAudioLink 仅获取音频链接
-func (f *Fivesing) fetchAudioLink(songID, songType string) (string, error) {
+// fetchAudioLink 仅获取音频链接。
+// level 为音质档位契约参数（standard/exhigh/lossless/hires，规范化见 normalizeDownloadLevel）。
+// 5sing 为单档平台：所有合法档位均退化映射到同一条取流路径，level 不改变实际取流行为；
+// 空或非法值同样走默认路径，行为与改造前完全一致。
+func (f *Fivesing) fetchAudioLink(songID, songType string, level string) (string, error) {
+	_ = normalizeDownloadLevel(level) // 退化映射：档位仅做契约校验，不影响取流路径
+
 	params := url.Values{}
 	params.Set("songid", songID)
 	params.Set("songtype", songType)
@@ -311,6 +316,18 @@ func getFirstValid(urls ...string) string {
 		if u != "" {
 			return u
 		}
+	}
+	return ""
+}
+
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+// 5sing 为单档平台，档位不改变取流路径，该函数仅用于契约统一（退化映射）。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
 	}
 	return ""
 }

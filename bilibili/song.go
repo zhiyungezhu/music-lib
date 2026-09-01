@@ -138,7 +138,7 @@ func (b *Bilibili) Parse(link string) (*model.Song, error) {
 
 	// 4. 立即获取下载链接
 	isVip, _ := b.IsVipAccount()
-	audioURL, _ := b.fetchAudioURL(bvid, cidStr, isVip) // 忽略错误，尽可能返回元数据
+	audioURL, _ := b.fetchAudioURL(bvid, cidStr, isVip, "") // 忽略错误，尽可能返回元数据
 
 	return &model.Song{
 		Source:   "bilibili",

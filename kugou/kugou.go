@@ -1185,18 +1185,19 @@ func isValidHash(h string) bool {
 }
 
 func collectCandidateHashes(s *model.Song) []string {
+	hashKeys := []string{"hash", "sq_hash", "hq_hash", "res_hash", "ogg_320_hash", "file_hash", "ogg_128_hash"}
+	if s.Extra != nil {
+		// 指定音质档位时按 level 重排候选 hash 优先顺序
+		if order := kugouLevelHashOrder(s.Extra["level"]); order != nil {
+			hashKeys = order
+		}
+	}
+
 	var hashes []string
 	if s.Extra != nil {
-		hashes = append(
-			hashes,
-			s.Extra["hash"],
-			s.Extra["sq_hash"],
-			s.Extra["hq_hash"],
-			s.Extra["res_hash"],
-			s.Extra["ogg_320_hash"],
-			s.Extra["file_hash"],
-			s.Extra["ogg_128_hash"],
-		)
+		for _, key := range hashKeys {
+			hashes = append(hashes, s.Extra[key])
+		}
 	}
 	hashes = append(hashes, s.ID)
 
@@ -1214,6 +1215,38 @@ func collectCandidateHashes(s *model.Song) []string {
 		result = append(result, hash)
 	}
 	return result
+}
+
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
+	}
+	return ""
+}
+
+// kugouLevelHashOrder 返回 level 对应的候选 hash 键优先顺序（纯函数）：
+//   - standard: ogg_128_hash/file_hash → hash → hq_hash → 其余
+//   - exhigh:   hq_hash/ogg_320_hash → hash → 其余
+//   - lossless: sq_hash → 其余
+//   - hires:    res_hash → sq_hash → 其余
+//
+// level 为空或非法时返回 nil，调用方沿用原有固定顺序。
+func kugouLevelHashOrder(level string) []string {
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		return []string{"ogg_128_hash", "file_hash", "hash", "hq_hash", "ogg_320_hash", "sq_hash", "res_hash"}
+	case "exhigh":
+		return []string{"hq_hash", "ogg_320_hash", "hash", "sq_hash", "res_hash", "file_hash", "ogg_128_hash"}
+	case "lossless":
+		return []string{"sq_hash", "hash", "hq_hash", "ogg_320_hash", "res_hash", "file_hash", "ogg_128_hash"}
+	case "hires":
+		return []string{"res_hash", "sq_hash", "hash", "hq_hash", "ogg_320_hash", "file_hash", "ogg_128_hash"}
+	}
+	return nil
 }
 
 func parseKugouCookie(cookie string) map[string]string {

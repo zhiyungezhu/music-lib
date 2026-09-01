@@ -367,9 +367,15 @@ func (q *Qianqian) fetchAlbumDetail(id string) (*model.Playlist, []model.Song, e
 	return album, songs, nil
 }
 
-// fetchDownloadURL 内部方法：获取下载链接
-func (q *Qianqian) fetchDownloadURL(tsid string) (string, error) {
+// fetchDownloadURL 内部方法：获取下载链接。
+// level 取值 standard/exhigh/lossless/hires（见 qianqianLevelRates），
+// 有档位时先请求指定 rate，失败继续按默认高→低顺序降级；
+// level 为空或非法时行为与改造前完全一致。
+func (q *Qianqian) fetchDownloadURL(tsid string, level string) (string, error) {
 	qualities := []string{"3000", "320", "128", "64"}
+	if ordered := qianqianLevelRates(level); ordered != nil {
+		qualities = ordered
+	}
 	for _, rate := range qualities {
 		params := url.Values{}
 		params.Set("TSID", tsid)
@@ -626,6 +632,48 @@ func joinQianqianArtists(artists []qianqianArtist) string {
 	}
 
 	return strings.Join(names, "、")
+}
+
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
+	}
+	return ""
+}
+
+// qianqianLevelRates 返回 level 对应的 rate 请求顺序（纯函数）：
+// 把指定档提到最前，其余档保持原有高→低顺序（3000→320→128→64）。
+// 映射：standard→128 起、exhigh→320 起、lossless/hires→3000 起。
+// level 为空或非法时返回 nil，调用方沿用默认顺序。
+func qianqianLevelRates(level string) []string {
+	var target string
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		target = "128"
+	case "exhigh":
+		target = "320"
+	case "lossless", "hires":
+		target = "3000"
+	default:
+		return nil
+	}
+
+	defaults := []string{"3000", "320", "128", "64"}
+	for i, rate := range defaults {
+		if rate != target {
+			continue
+		}
+		ordered := make([]string, 0, len(defaults))
+		ordered = append(ordered, defaults[i])
+		ordered = append(ordered, defaults[:i]...)
+		ordered = append(ordered, defaults[i+1:]...)
+		return ordered
+	}
+	return nil
 }
 
 func qianqianRateStats(rateFileInfo map[string]qianqianRateFileInfo, duration int) (int64, int) {

@@ -35,5 +35,12 @@ func (b *Bilibili) GetDownloadURL(s *model.Song) (string, error) {
 	}
 
 	isVip, _ := b.IsVipAccount()
-	return b.fetchAudioURL(bvid, cid, isVip)
+
+	// 音质档位：standard/exhigh/lossless/hires，空或非法值走默认逻辑
+	level := ""
+	if s.Extra != nil {
+		level = s.Extra["level"]
+	}
+
+	return b.fetchAudioURL(bvid, cid, isVip, level)
 }

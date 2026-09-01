@@ -479,6 +479,32 @@ func firstNonZero(values ...int) int {
 	return 0
 }
 
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
+	}
+	return ""
+}
+
+// jooxLevelURLFields 返回 level 对应的下载 URL 字段选择顺序（纯函数）：
+//   - standard: Mp3Url(128k) → M4aUrl
+//   - exhigh/lossless/hires: R320Url(320k) → R192Url → Mp3Url → M4aUrl
+//
+// 键取值：r320/r192/mp3/m4a。level 为空或非法时返回 nil，调用方沿用默认选择逻辑。
+func jooxLevelURLFields(level string) []string {
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		return []string{"mp3", "m4a"}
+	case "exhigh", "lossless", "hires":
+		return []string{"r320", "r192", "mp3", "m4a"}
+	}
+	return nil
+}
+
 func jooxSongFromTrack(item jooxAlbumTrack, fallbackAlbum, fallbackCover, fallbackAlbumID string) *model.Song {
 	songID := normalizeJooxID(item.ID)
 	if songID == "" {
@@ -512,8 +538,11 @@ func jooxSongFromTrack(item jooxAlbumTrack, fallbackAlbum, fallbackCover, fallba
 	}
 }
 
-// fetchSongInfo 内部函数：获取歌曲详情和下载链接
-func (j *Joox) fetchSongInfo(songID string) (*model.Song, error) {
+// fetchSongInfo 内部函数：获取歌曲详情和下载链接。
+// level 取值 standard/exhigh/lossless/hires（见 jooxLevelURLFields），
+// 有档位时按档优先选响应字段，指定字段拿不到时回落原有选择逻辑；
+// level 为空或非法时行为与改造前完全一致。
+func (j *Joox) fetchSongInfo(songID string, level string) (*model.Song, error) {
 	params := url.Values{}
 	params.Set("songid", songID)
 	params.Set("lang", "zh_cn")
@@ -570,20 +599,38 @@ func (j *Joox) fetchSongInfo(songID string) (*model.Song, error) {
 	}
 
 	var downloadURL string
-	for _, c := range candidates {
-		if val, ok := availableQualities[c.MapKey]; ok {
-			hasSize := false
-			switch v := val.(type) {
-			case string:
-				hasSize = v != "0" && v != ""
-			case float64:
-				hasSize = v > 0
-			case int:
-				hasSize = v > 0
-			}
-			if hasSize && c.URL != "" {
-				downloadURL = c.URL
+	if fields := jooxLevelURLFields(level); fields != nil {
+		// 指定档位时按档优先选字段（standard: Mp3Url→M4aUrl；exhigh/lossless/hires: R320Url→R192Url→Mp3Url→M4aUrl）
+		urls := map[string]string{
+			"r320": resp.R320Url,
+			"r192": resp.R192Url,
+			"mp3":  resp.Mp3Url,
+			"m4a":  resp.M4aUrl,
+		}
+		for _, key := range fields {
+			if urls[key] != "" {
+				downloadURL = urls[key]
 				break
+			}
+		}
+	}
+
+	if downloadURL == "" {
+		for _, c := range candidates {
+			if val, ok := availableQualities[c.MapKey]; ok {
+				hasSize := false
+				switch v := val.(type) {
+				case string:
+					hasSize = v != "0" && v != ""
+				case float64:
+					hasSize = v > 0
+				case int:
+					hasSize = v > 0
+				}
+				if hasSize && c.URL != "" {
+					downloadURL = c.URL
+					break
+				}
 			}
 		}
 	}

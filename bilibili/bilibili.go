@@ -411,8 +411,11 @@ func (b *Bilibili) fetchSeasonSongs(mid, seasonID int64) ([]model.Song, error) {
 	return allSongs, nil
 }
 
-// fetchAudioURL 内部逻辑提取
-func (b *Bilibili) fetchAudioURL(bvid, cid string, isVip bool) (string, error) {
+// fetchAudioURL 内部逻辑提取。
+// level 取值 standard/exhigh/lossless/hires（见 bilibiliLevelAudioIDs），
+// 有档位时按目标 ID 顺序选择 DASH 音频，拿不到依次向下并回落原逻辑；
+// level 为空或非法时行为与改造前完全一致。
+func (b *Bilibili) fetchAudioURL(bvid, cid string, isVip bool, level string) (string, error) {
 	fnval := 80
 	if isVip {
 		// 4048 allows requesting FLAC/Hi-Res/Dolby formats instead of default standard 80
@@ -464,7 +467,25 @@ func (b *Bilibili) fetchAudioURL(bvid, cid string, isVip bool) (string, error) {
 		}
 	}
 
-	// 3. Loop through standard DASH audio evaluating the highest ID quality natively (e.g. 30280 for 192kbps vs 30232 for 132kbps)
+	// 3. Loop through standard DASH audio.
+	// 指定档位时按目标 ID 顺序选择（standard: 30216→30232→30280；exhigh/lossless/hires: 30280→30232→30216），
+	// 拿不到依次向下；目标 ID 全部拿不到时回落到原"选最高 ID"逻辑。
+	if targetIDs := bilibiliLevelAudioIDs(level); targetIDs != nil {
+		var levelURL string
+		for _, targetID := range targetIDs {
+			for _, a := range resp.Data.Dash.Audio {
+				if a.ID == targetID && a.BaseURL != "" {
+					levelURL = a.BaseURL
+					break
+				}
+			}
+			if levelURL != "" {
+				return levelURL, nil
+			}
+		}
+	}
+
+	// Fall back to evaluating the highest ID quality natively (e.g. 30280 for 192kbps vs 30232 for 132kbps)
 	var bestURL string
 	var highestID = -1
 	for _, a := range resp.Data.Dash.Audio {
@@ -483,4 +504,30 @@ func (b *Bilibili) fetchAudioURL(bvid, cid string, isVip bool) (string, error) {
 	}
 
 	return "", errors.New("no audio found")
+}
+
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
+	}
+	return ""
+}
+
+// bilibiliLevelAudioIDs 返回 level 对应的 DASH 音频 ID 优先顺序（纯函数）：
+//   - standard: 30216(64k) → 30232(132k) → 30280(192k)
+//   - exhigh/lossless/hires: 30280(192k) → 30232(132k) → 30216(64k)
+//
+// level 为空或非法时返回 nil，调用方沿用"选最高 ID"的原逻辑。
+func bilibiliLevelAudioIDs(level string) []int {
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		return []int{30216, 30232, 30280}
+	case "exhigh", "lossless", "hires":
+		return []int{30280, 30232, 30216}
+	}
+	return nil
 }

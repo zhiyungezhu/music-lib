@@ -21,5 +21,11 @@ func (k *Kuwo) GetDownloadURL(s *model.Song) (string, error) {
 		rid = s.Extra["rid"]
 	}
 
-	return k.fetchAudioURL(rid)
+	// 音质档位：standard/exhigh/lossless/hires，空或非法值走默认逻辑
+	level := ""
+	if s.Extra != nil {
+		level = s.Extra["level"]
+	}
+
+	return k.fetchAudioURLWithLevel(rid, level)
 }

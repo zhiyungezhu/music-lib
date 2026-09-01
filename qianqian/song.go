@@ -100,7 +100,7 @@ func (q *Qianqian) Parse(link string) (*model.Song, error) {
 	}
 
 	// 3. 获取下载链接 (直接调用 fetchDownloadURL)
-	url, err := q.fetchDownloadURL(tsid)
+	url, err := q.fetchDownloadURL(tsid, "")
 	if err == nil {
 		song.URL = url
 	}

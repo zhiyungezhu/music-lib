@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/guohuiyuan/music-lib/model"
 	"github.com/guohuiyuan/music-lib/utils"
 	"math/rand"
@@ -27,6 +29,12 @@ func (q *QQ) GetDownloadURL(s *model.Song) (string, error) {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	guid := fmt.Sprintf("%d", r.Int63n(9000000000)+1000000000)
 
+	// 音质档位：standard/exhigh/lossless/hires，空或非法值走默认逻辑
+	level := ""
+	if s.Extra != nil {
+		level = s.Extra["level"]
+	}
+
 	// Request qualities from best to worst and use the first successful one.
 	var prefixes []string
 	var exts []string
@@ -38,6 +46,12 @@ func (q *QQ) GetDownloadURL(s *model.Song) (string, error) {
 	} else {
 		prefixes = []string{"M800", "M500"} // Non-VIPs typically only reach 128kbps natively unless the track is free 320k
 		exts = []string{"mp3", "mp3"}
+	}
+
+	// 指定档位时重排梯子起点：把目标档提到最前，其余档保持原有从高到低的降级顺序；
+	// 目标档不在梯子中（如非 VIP 指定 lossless/hires）时保持原样。
+	if start := qqLevelStartPrefix(level); start != "" {
+		prefixes, exts = moveQualityToFront(prefixes, exts, start)
 	}
 
 	var filenames []string
@@ -118,4 +132,55 @@ func (q *QQ) GetDownloadURL(s *model.Song) (string, error) {
 	}
 
 	return "", errors.New("no valid download url found or vip required")
+}
+
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
+	}
+	return ""
+}
+
+// qqLevelStartPrefix 返回 level 对应的 vkey filename prefix 梯子起点：
+// standard→M500（128k）、exhigh→M800（320k）、lossless→F000（FLAC）、hires→AI00（Master）。
+// level 为空或非法时返回空串，调用方保持原有梯子顺序。
+func qqLevelStartPrefix(level string) string {
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		return "M500"
+	case "exhigh":
+		return "M800"
+	case "lossless":
+		return "F000"
+	case "hires":
+		return "AI00"
+	}
+	return ""
+}
+
+// moveQualityToFront 将 prefixes 中等于 target 的档位提到最前，其余档位保持原相对顺序，
+// exts 随 prefixes 同步重排。target 不在梯子中或已是最前时原样返回（纯函数）。
+func moveQualityToFront(prefixes []string, exts []string, target string) ([]string, []string) {
+	for i, prefix := range prefixes {
+		if prefix != target {
+			continue
+		}
+		if i == 0 {
+			return prefixes, exts
+		}
+		orderedPrefixes := make([]string, 0, len(prefixes))
+		orderedExts := make([]string, 0, len(exts))
+		orderedPrefixes = append(orderedPrefixes, prefixes[i])
+		orderedPrefixes = append(orderedPrefixes, prefixes[:i]...)
+		orderedPrefixes = append(orderedPrefixes, prefixes[i+1:]...)
+		orderedExts = append(orderedExts, exts[i])
+		orderedExts = append(orderedExts, exts[:i]...)
+		orderedExts = append(orderedExts, exts[i+1:]...)
+		return orderedPrefixes, orderedExts
+	}
+	return prefixes, exts
 }

@@ -21,5 +21,11 @@ func (q *Qianqian) GetDownloadURL(s *model.Song) (string, error) {
 		tsid = s.Extra["tsid"]
 	}
 
-	return q.fetchDownloadURL(tsid)
+	// 音质档位：standard/exhigh/lossless/hires，空或非法值走默认逻辑
+	level := ""
+	if s.Extra != nil {
+		level = s.Extra["level"]
+	}
+
+	return q.fetchDownloadURL(tsid, level)
 }

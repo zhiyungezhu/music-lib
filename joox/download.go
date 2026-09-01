@@ -21,8 +21,14 @@ func (j *Joox) GetDownloadURL(s *model.Song) (string, error) {
 		songID = s.Extra["songid"]
 	}
 
+	// 音质档位：standard/exhigh/lossless/hires，空或非法值走默认逻辑
+	level := ""
+	if s.Extra != nil {
+		level = s.Extra["level"]
+	}
+
 	// 复用核心逻辑
-	info, err := j.fetchSongInfo(songID)
+	info, err := j.fetchSongInfo(songID, level)
 	if err != nil {
 		return "", err
 	}

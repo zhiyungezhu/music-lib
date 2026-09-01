@@ -574,9 +574,20 @@ func (k *Kuwo) fetchFullSongInfo(rid string) (*model.Song, error) {
 	}, nil
 }
 
-// fetchAudioURL 内部核心：仅获取下载链接
+// fetchAudioURL 内部核心：仅获取下载链接（未指定音质档位，走默认低→高顺序）
 func (k *Kuwo) fetchAudioURL(rid string) (string, error) {
+	return k.fetchAudioURLWithLevel(rid, "")
+}
+
+// fetchAudioURLWithLevel 内部核心：仅获取下载链接。
+// level 取值 standard/exhigh/lossless/hires（见 kuwoLevelQualities），
+// 有档位时先请求指定档，失败继续按默认低→高顺序尝试其余档；
+// level 为空或非法时行为与改造前完全一致。
+func (k *Kuwo) fetchAudioURLWithLevel(rid string, level string) (string, error) {
 	qualities := []string{"128kmp3", "320kmp3", "flac", "2000kflac"}
+	if ordered := kuwoLevelQualities(level); ordered != nil {
+		qualities = ordered
+	}
 	randomID := fmt.Sprintf("C_APK_guanwang_%d%d", time.Now().UnixNano(), rand.Intn(1000000))
 
 	for _, br := range qualities {
@@ -643,6 +654,50 @@ func (k *Kuwo) fetchAudioURL(rid string) (string, error) {
 	}
 
 	return "", errors.New("download url not found (copyright restricted)")
+}
+
+// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
+// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+func normalizeDownloadLevel(level string) string {
+	level = strings.ToLower(strings.TrimSpace(level))
+	switch level {
+	case "standard", "exhigh", "lossless", "hires":
+		return level
+	}
+	return ""
+}
+
+// kuwoLevelQualities 返回 level 对应的音质请求顺序：
+// 把指定档提到最前，其余档保持原有低→高顺序（128kmp3→320kmp3→flac→2000kflac）。
+// 映射：standard→128kmp3, exhigh→320kmp3, lossless→flac, hires→2000kflac。
+// level 为空或非法时返回 nil，调用方沿用默认顺序。
+func kuwoLevelQualities(level string) []string {
+	var target string
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		target = "128kmp3"
+	case "exhigh":
+		target = "320kmp3"
+	case "lossless":
+		target = "flac"
+	case "hires":
+		target = "2000kflac"
+	default:
+		return nil
+	}
+
+	defaults := []string{"128kmp3", "320kmp3", "flac", "2000kflac"}
+	for i, br := range defaults {
+		if br != target {
+			continue
+		}
+		ordered := make([]string, 0, len(defaults))
+		ordered = append(ordered, defaults[i])
+		ordered = append(ordered, defaults[:i]...)
+		ordered = append(ordered, defaults[i+1:]...)
+		return ordered
+	}
+	return nil
 }
 
 func (k *Kuwo) fetchNewLyrics(rid string) (string, error) {
