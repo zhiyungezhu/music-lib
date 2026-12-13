@@ -28,6 +28,14 @@ func (k *Kugou) GetDownloadURL(s *model.Song) (string, error) {
 
 	privilege := getKugouPrivilege(s)
 
+	// 指定档位时按 level 重排候选 hash（ogg_128/hq/sq/res 等）优先取址；
+	// 否则下面的 fetchSongInfo 只会返回源侧默认档位，无法区分音质。
+	if s.Extra != nil && normalizeDownloadLevel(s.Extra["level"]) != "" {
+		if dlURL, err := k.GetDownloadURLBySonginfo(s); err == nil && strings.TrimSpace(dlURL) != "" {
+			return dlURL, nil
+		}
+	}
+
 	if shouldTryKugouHighQualityDownload(k.cookie, privilege) {
 		if info, err := k.fetchVIPSongInfo(s); err == nil && info != nil && info.URL != "" {
 			return info.URL, nil
