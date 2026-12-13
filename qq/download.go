@@ -29,7 +29,8 @@ func (q *QQ) GetDownloadURL(s *model.Song) (string, error) {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	guid := fmt.Sprintf("%d", r.Int63n(9000000000)+1000000000)
 
-	// 音质档位：standard/exhigh/lossless/hires，空或非法值走默认逻辑
+	// 音质档位：standard/exhigh/lossless/hires/atmos/atmos_plus/master，
+	// 空或非法值走默认逻辑
 	level := ""
 	if s.Extra != nil {
 		level = s.Extra["level"]
@@ -41,8 +42,8 @@ func (q *QQ) GetDownloadURL(s *model.Song) (string, error) {
 
 	isVip, _ := q.IsVipAccount()
 	if isVip {
-		prefixes = []string{"AI00", "Q001", "Q000", "F000", "O801", "M800", "M500"} // Master, Atmos5.1, Atmos2.0, FLAC, 640k, 320k, 128k
-		exts = []string{"flac", "flac", "flac", "flac", "ogg", "mp3", "mp3"}
+		prefixes = []string{"AI00", "Q001", "Q000", "RS01", "F000", "O801", "M800", "M500"} // Master, Atmos5.1, Atmos2.0, Hi-Res, FLAC, 640k, 320k, 128k
+		exts = []string{"flac", "flac", "flac", "flac", "flac", "ogg", "mp3", "mp3"}
 	} else {
 		prefixes = []string{"M800", "M500"} // Non-VIPs typically only reach 128kbps natively unless the track is free 320k
 		exts = []string{"mp3", "mp3"}
@@ -134,19 +135,22 @@ func (q *QQ) GetDownloadURL(s *model.Song) (string, error) {
 	return "", errors.New("no valid download url found or vip required")
 }
 
-// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
-// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+// normalizeDownloadLevel 规范化音质档位：接受 standard/exhigh/lossless/hires/
+// atmos/atmos_plus/master（大小写不敏感，忽略首尾空白），
+// 其他值（含空）返回空串表示走默认逻辑。
 func normalizeDownloadLevel(level string) string {
 	level = strings.ToLower(strings.TrimSpace(level))
 	switch level {
-	case "standard", "exhigh", "lossless", "hires":
+	case "standard", "exhigh", "lossless", "hires", "atmos", "atmos_plus", "master":
 		return level
 	}
 	return ""
 }
 
 // qqLevelStartPrefix 返回 level 对应的 vkey filename prefix 梯子起点：
-// standard→M500（128k）、exhigh→M800（320k）、lossless→F000（FLAC）、hires→AI00（Master）。
+// standard→M500（128k）、exhigh→M800（320k）、lossless→F000（FLAC）、
+// hires→RS01（Hi-Res）、atmos→Q000（全景声 2.0）、atmos_plus→Q001（全景声 5.1）、
+// master→AI00（超清母带）。
 // level 为空或非法时返回空串，调用方保持原有梯子顺序。
 func qqLevelStartPrefix(level string) string {
 	switch normalizeDownloadLevel(level) {
@@ -157,6 +161,12 @@ func qqLevelStartPrefix(level string) string {
 	case "lossless":
 		return "F000"
 	case "hires":
+		return "RS01"
+	case "atmos":
+		return "Q000"
+	case "atmos_plus":
+		return "Q001"
+	case "master":
 		return "AI00"
 	}
 	return ""

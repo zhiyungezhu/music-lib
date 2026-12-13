@@ -1217,12 +1217,13 @@ func collectCandidateHashes(s *model.Song) []string {
 	return result
 }
 
-// normalizeDownloadLevel 规范化音质档位：仅接受 standard/exhigh/lossless/hires
-// （大小写不敏感，忽略首尾空白），其他值（含空）返回空串表示走默认逻辑。
+// normalizeDownloadLevel 规范化音质档位：接受 standard/exhigh/lossless/hires/
+// atmos/atmos_plus/master（大小写不敏感，忽略首尾空白），
+// 其他值（含空）返回空串表示走默认逻辑。
 func normalizeDownloadLevel(level string) string {
 	level = strings.ToLower(strings.TrimSpace(level))
 	switch level {
-	case "standard", "exhigh", "lossless", "hires":
+	case "standard", "exhigh", "lossless", "hires", "atmos", "atmos_plus", "master":
 		return level
 	}
 	return ""
@@ -1233,6 +1234,8 @@ func normalizeDownloadLevel(level string) string {
 //   - exhigh:   hq_hash/ogg_320_hash → hash → 其余
 //   - lossless: sq_hash → 其余
 //   - hires:    res_hash → sq_hash → 其余
+//   - atmos/atmos_plus/master: 酷狗搜索结果不带蝰蛇档位 hash，
+//     统一按 res_hash（最高可用无损）优先，实际档位以返回文件为准
 //
 // level 为空或非法时返回 nil，调用方沿用原有固定顺序。
 func kugouLevelHashOrder(level string) []string {
@@ -1243,7 +1246,7 @@ func kugouLevelHashOrder(level string) []string {
 		return []string{"hq_hash", "ogg_320_hash", "hash", "sq_hash", "res_hash", "file_hash", "ogg_128_hash"}
 	case "lossless":
 		return []string{"sq_hash", "hash", "hq_hash", "ogg_320_hash", "res_hash", "file_hash", "ogg_128_hash"}
-	case "hires":
+	case "hires", "atmos", "atmos_plus", "master":
 		return []string{"res_hash", "sq_hash", "hash", "hq_hash", "ogg_320_hash", "file_hash", "ogg_128_hash"}
 	}
 	return nil
