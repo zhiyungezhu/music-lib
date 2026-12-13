@@ -28,6 +28,16 @@ func (k *Kugou) GetDownloadURL(s *model.Song) (string, error) {
 
 	privilege := getKugouPrivilege(s)
 
+	// 概念版 11630 起改用 tracker v4/url_arr（旧 v5/v6/songinfo 均失效）：
+	// 有 App Cookie 时优先按候选 hash（已按 level 排序）逐个走 v4 取址。
+	if kugouHasAppCookie(parseKugouCookie(k.cookie)) {
+		for _, cand := range collectCandidateHashes(s) {
+			if info, err := k.fetchURLArrV4(s, cand); err == nil && info != nil && strings.TrimSpace(info.URL) != "" {
+				return info.URL, nil
+			}
+		}
+	}
+
 	// 指定档位时按 level 重排候选 hash（ogg_128/hq/sq/res 等）优先取址；
 	// 否则下面的 fetchSongInfo 只会返回源侧默认档位，无法区分音质。
 	if s.Extra != nil && normalizeDownloadLevel(s.Extra["level"]) != "" {

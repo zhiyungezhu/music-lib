@@ -890,6 +890,133 @@ func (k *Kugou) fetchSonginfoV2(hash string) (*model.Song, error) {
 	return info, nil
 }
 
+// kugouV4Qualities 返回 v4/url_arr 的 qualities 请求顺序（按档位，未指定时从高到低）
+func kugouV4Qualities(level string) []string {
+	switch normalizeDownloadLevel(level) {
+	case "standard":
+		return []string{"128", "ogg_128", "320", "high", "flac"}
+	case "exhigh":
+		return []string{"320", "high", "ogg_320", "128", "flac"}
+	case "lossless":
+		return []string{"flac", "sq", "320", "128"}
+	}
+	return []string{"super", "viper_clear", "viper_tape", "viper_atmos", "flac", "320", "128"}
+}
+
+// fetchURLArrV4 走概念版当前使用的 tracker v4/url_arr 取址。
+// v6/priv_url 已对 concept 11630 失效（恒 status=1），v4 只需
+// key=MD5(hash+"kgcloudv2") + token/userid/mid，status=1 且返回 url 才算成功。
+func (k *Kugou) fetchURLArrV4(s *model.Song, hash string) (*model.Song, error) {
+	hash = strings.ToUpper(strings.TrimSpace(hash))
+	if !isValidHash(strings.ToLower(hash)) {
+		return nil, errors.New("invalid kugou hash")
+	}
+	cookie := parseKugouCookie(k.cookie)
+	token := strings.TrimSpace(cookie["token"])
+	userID := strings.TrimSpace(cookie["userid"])
+	mid := strings.TrimSpace(cookie["KUGOU_API_MID"])
+	if token == "" || userID == "" || userID == "0" || mid == "" {
+		return nil, errors.New("kugou url_arr v4 requires token, userid and KUGOU_API_MID")
+	}
+	dfid := firstNonEmpty(cookie["dfid"], "-")
+
+	level := ""
+	duration := 0
+	if s != nil {
+		duration = s.Duration
+		if s.Extra != nil {
+			level = s.Extra["level"]
+		}
+	}
+
+	key := utils.MD5(hash + "kgcloudv2")
+	bodyData := map[string]interface{}{
+		"hash":      hash,
+		"key":       key,
+		"behavior":  "play",
+		"area_code": "1",
+		"pid":       "2",
+		"qualities": kugouV4Qualities(level),
+		"token":     token,
+		"userid":    userID,
+		"vip":       firstNonEmpty(cookie["vip_type"], cookie["vipType"], "0"),
+	}
+	jsonData, err := json.Marshal(bodyData)
+	if err != nil {
+		return nil, err
+	}
+
+	clienttime := strconv.FormatInt(time.Now().Unix(), 10)
+	params := map[string]string{
+		"dfid":       dfid,
+		"mid":        mid,
+		"uuid":       "-",
+		"appid":      KugouLiteAppID,
+		"clientver":  KugouLiteVer,
+		"clienttime": clienttime,
+		"token":      token,
+		"userid":     userID,
+		"hash":       hash,
+		"key":        key,
+		"behavior":   "play",
+		"area_code":  "1",
+		"pid":        "2",
+	}
+	apiURL := buildKugouAndroidURL("https://tracker.kugou.com/v4/url_arr", params, string(jsonData))
+
+	body, err := utils.Post(apiURL, strings.NewReader(string(jsonData)),
+		utils.WithHeader("User-Agent", "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi"),
+		utils.WithHeader("Content-Type", "application/json"),
+		utils.WithHeader("dfid", dfid),
+		utils.WithHeader("clienttime", clienttime),
+		utils.WithHeader("mid", mid),
+		utils.WithHeader("kg-rc", "1"),
+		utils.WithHeader("kg-thash", "5d816a0"),
+		utils.WithHeader("kg-rec", "1"),
+		utils.WithHeader("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F"),
+		utils.WithHeader("Cookie", k.cookie),
+		utils.WithRandomIPHeader(),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	var resp struct {
+		Status   int      `json:"status"`
+		Error    string   `json:"error"`
+		URL      []string `json:"url"`
+		ExtName  string   `json:"extName"`
+		BitRate  int      `json:"bitRate"`
+		FileSize int64    `json:"fileSize"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("kugou url_arr v4 json parse error: %w", err)
+	}
+	if resp.Status != 1 || len(resp.URL) == 0 || strings.TrimSpace(resp.URL[0]) == "" {
+		return nil, fmt.Errorf("kugou url_arr v4 unavailable, status=%d error=%s", resp.Status, resp.Error)
+	}
+
+	downloadURL := resp.URL[0]
+	info := &model.Song{
+		Source:   "kugou",
+		ID:       hash,
+		Duration: duration,
+		Size:     resp.FileSize,
+		Bitrate:  normalizeKugouBitrate(resp.BitRate),
+		Ext:      normalizeKugouExt(resp.ExtName, downloadURL),
+		URL:      downloadURL,
+		Link:     fmt.Sprintf("https://www.kugou.com/song/#hash=%s", hash),
+		Extra:    map[string]string{"hash": hash},
+	}
+	if s != nil {
+		info.Name = s.Name
+		info.Artist = s.Artist
+		info.Album = s.Album
+		info.Cover = s.Cover
+	}
+	return info, nil
+}
+
 func (k *Kugou) fetchPrivURLV6(s *model.Song, hash string) (*model.Song, error) {
 	hash = strings.ToLower(strings.TrimSpace(hash))
 	if !isValidHash(hash) {
